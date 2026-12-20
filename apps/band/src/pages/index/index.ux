@@ -1,5 +1,5 @@
 <template>
-  <stack class="page" onclick="togglePage" onlongpress="exitApp">
+  <stack class="page" onclick="togglePage" onswipe="navigate" onlongpress="exitApp">
     <stack id="buddy-stage" class="stage">
       <stack class="outlines" show="{{ pageIndex === 1 }}">
         <div for="{{ baseCapsules }}" tid="id" id="{{ $item.elementId }}" class="shape" style.static="{{ $item.style }}"></div>
@@ -34,10 +34,17 @@
       <stack class="glyph" style="{{ glyphStyle }}" show="{{ pageIndex === 0 }}">
         <div for="{{ glyphRects }}" tid="id" class="shape" style="left: {{ $item.left }}px; top: {{ $item.top }}px; width: {{ $item.width }}px; height: {{ $item.height }}px; background-color: {{ glyphColor }};"></div>
       </stack>
+      <div class="quota" if="{{ pageIndex === 2 }}">
+        
+        <div class="qrow"><div class="track"><div class="fill" style="{{ shortBar }}"></div></div><text class="amount">{{ shortPct }}</text></div>
+        <text class="reset">{{ shortTime }}</text>
+        <div class="qrow"><div class="track"><div class="fill" style="{{ weekBar }}"></div></div><text class="amount">{{ weekPct }}</text></div>
+        <text class="reset">{{ weekTime }}</text>
+      </div>
       <div class="numbers" if="{{ pageIndex === 1 }}">
-        <div class="column"><text class="label disk" static>DISK</text><text class="value">{{ diskText }}</text><text class="detail">{{ diskDetail }} GB</text></div>
-        <div class="column"><text class="label memory" static>MEM</text><text class="value">{{ memoryText }}</text><text class="detail">{{ memoryDetail }} GiB</text></div>
-        <div class="column"><text class="label cpu" static>CPU</text><text class="value">{{ cpuText }}</text><text class="detail" static>TOTAL LOAD</text></div>
+        <div class="column"><text class="label disk" static>DISK</text><text class="value">{{ diskText }}</text></div>
+        <div class="column"><text class="label memory" static>MEM</text><text class="value">{{ memoryText }}</text></div>
+        <div class="column"><text class="label cpu" static>CPU</text><text class="value">{{ cpuText }}</text></div>
       </div>
     </stack>
   </stack>
@@ -54,7 +61,7 @@ var probeDrawing=drawingSupport.probeDrawing;
 var geometry=require('../../common/generated/geometry');
 export default {
   private: {
-    pageIndex: 0,
+    pageIndex: 0, shortBar:'width:0px;',weekBar:'width:0px;',shortPct:'--',weekPct:'--',shortTime:'',weekTime:'',
     borderBase: [], borderBodies: [], borderTips: [], breathColor: 'rgba(0,0,0,0)',
     drawRects: [], drawArcs: [], drawCapsules: [], tipRects: [], tipArcs: [], baseRects: [], baseArcs: [], baseCapsules: [], glyphRects: [], glyphColor: "#000000", glyphStyle: "left:0px;top:0px;width:1px;height:1px;",
     cpuText: '—', memoryText: '—', diskText: '—', memoryDetail: '—', diskDetail: '—'
@@ -71,6 +78,7 @@ export default {
   onBackPress(){return this._buddyController?this._buddyController.onBackPress.call(this):false;},
   onDestroy(){if(this._buddyController)this._buddyController.onDestroy.call(this);this._buddyController=null;},
   exitApp(){if(this._buddyController)this._buddyController.exitApp.call(this);},
+  navigate(e){if(this._buddyController)this._buddyController.navigate.call(this,e);},
   togglePage(){if(this._buddyController)this._buddyController.togglePage.call(this);},
   act(action){if(this._buddyController)this._buddyController.act.call(this,action);},
   releaseKeep(){if(this._buddyController)this._buddyController.releaseKeep.call(this);},
@@ -87,12 +95,17 @@ export default {
 .shape { position: absolute; }
 .outlines { position: absolute; left: 0px; top: 0px; width: 192px; height: 490px; }
 .paint-layer { position: absolute; left: 0px; top: 0px; width: 192px; height: 490px; }
-.numbers { position: absolute; left: 192px; top: 0px; width: 490px; height: 192px; transform-origin: 0px 0px; transform: rotate(90deg); padding-left: 86px; padding-top: 49px; }
+.numbers { position: absolute; left: 192px; top: 0px; width: 490px; height: 192px; transform-origin: 0px 0px; transform: rotate(90deg); padding-left: 86px; padding-top: 61px; }
 .column { width: 106px; height: 94px; flex-direction: column; align-items: center; }
 .label { font-size: 16px; width: 106px; height: 24px; text-align: center; }
 .disk { color: #647FFF; }
 .memory { color: #A192FF; }
 .cpu { color: #78EDFF; }
 .value { font-size: 38px; color: #F0F4F0; width: 106px; height: 46px; text-align: center; }
-.detail { font-size: 14px; color: #B9C5C0; width: 106px; height: 24px; text-align: center; }
+ .quota { position:absolute; left:192px; top:0px; width:490px; height:192px; transform-origin:0px 0px; transform:rotate(90deg); flex-direction:column; align-items:center; padding-top:10px; }
+.qrow {width:356px; height:46px; align-items:center;}
+.track {width:250px; height:16px; border-radius:6px; background-color:#23323E;}
+.fill {height:16px; border-radius:8px;}
+.amount {width:106px; font-size:36px; text-align:right; color:#FFFFFF;}
+.reset {width:340px; height:39px; text-align:center; font-size:29px; color:#E1E9F0;}
 </style>

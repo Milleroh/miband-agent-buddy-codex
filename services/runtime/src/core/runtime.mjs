@@ -1,3 +1,10 @@
+import {quota} from './quota.mjs';
+import {readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
+import {homedir} from 'node:os';
+function deskEnabled(){
+ try{return readFileSync(homedir()+'/Library/Application Support/io.github.jamesgzm.miband-agent-buddy/desk-display.flag','utf8')!=='0'}
+ catch(e){return e.code==='ENOENT'}
+}
 import wire from '../../../../packages/buddy-shared/protocol/runtime.js';
 import activityRing from '../../../../packages/buddy-shared/presentation/activity-ring.js';
 import snapshotProtocol from '../../../../packages/buddy-shared/protocol/snapshot.js';
@@ -280,7 +287,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
         wakePolicy.observe(event, previous, {coalesce:!!wakeFlight});
         if(wakeFlight && !wakeFlight.user)wakeFlight.mode=agent.status().state;
         completions.observe(event,previous,settings.completionVibration);
-        if(agent.status().activeSessions===0)cancelResponseRecovery();
+        if(!deskDisplay())cancelResponseRecovery();
       }
     }});
   let wakeFlight = null, wakeDeadline = null, pingDeadline = null, pingRequest = null, pingSequence = 0;
@@ -343,9 +350,42 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
   function activeDisplay(ack){
     return ack?.keepScreen==='on' && ack.wakeDisplay?.active===true && ack.pageLifecycle?.visible===1;
   }
+  // Local desk display: only renew a short lease while the link is ready.
+  function macDark(){
+    try{return readFileSync(homedir()+'/Library/Application Support/io.github.jamesgzm.miband-agent-buddy/mac-asleep.flag','utf8')==='1'}catch{return false}
+  }
+  const mirrorDir=homedir()+'/Library/Application Support/io.github.jamesgzm.miband-agent-buddy/';
+  let requested=null;
+  function checkSelection(){
+    try{
+      const file=mirrorDir+'screen-request.json';
+      const req=JSON.parse(readFileSync(file,'utf8'));unlinkSync(file);
+      if([0,1,2].includes(req.page)&&Math.abs(Date.now()-req.at)<8000&&!asleep&&desired&&transport&&!paused){
+        requested=req;
+        if(!operationActive()&&!wakeFlight&&state.ack?.keepScreen!=='on')wakeForPreference();
+      }
+    }catch{}
+    if(requested&&Date.now()-requested.at>9000)requested=null;
+  }
+  function mirrorAck(a,s){
+    if(requested&&a.page===requested.page&&s.page===requested.page)requested=null;
+    const path=mirrorDir+'screen-preview.json';
+    try{
+      const info={at:Date.now(),page:a.page,mode:a.mode||s.mode,theme:s.buddyTheme,elapsed:a.drawing?.elapsedMs||0,
+        quota:s.text,metrics:[s.disk?.percent,s.memory?.percent,s.cpu],hold:a.wakeDisplay?.active,desk:deskOn,
+        awake:a.keepScreen==='on',fps:s.powerSaving?10:s.buddyFps};
+      writeFileSync(path+'.tmp',JSON.stringify(info),{mode:0o600});renameSync(path+'.tmp',path);
+    }catch{}
+  }
+  let asleep=macDark();
+  let deskOn=deskEnabled();
+  function holdWanted(){return !asleep && (deskOn || (settings.activityKeepAwake && agent.status().activeSessions>0))}
+  function deskDisplay(){
+    return !!(holdWanted() && desired && transport && !paused && LINK_READY.includes(state.connection));
+  }
   function activityHold(){
     const maximum=capabilities?.maxActivityHoldMs;
-    return Number.isInteger(maximum) && maximum>=1000 ? Math.min(ACTIVITY_HOLD_MS,maximum) : LEGACY_ACTIVITY_HOLD_MS;
+    return Number.isInteger(maximum) && maximum>=1000 ? Math.min(15000,maximum) : LEGACY_ACTIVITY_HOLD_MS;
   }
   function cancelResponseRecovery(){
     clearResponseRecovery();
@@ -358,7 +398,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
   }
   function prepareRecoveryActive(){
     return prepareRecovery && prepareRecovery.owner===transport && now()<prepareRecovery.expiresAt &&
-      desired && transport && !paused && settings.activityKeepAwake && agent.status().activeSessions>0 &&
+      desired && transport && !paused && deskDisplay() &&
       LINK_READY.includes(state.connection) && state.connection!=='connected';
   }
   function prepareRecoveryEligible(){
@@ -371,11 +411,11 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
   function rememberPrepareFailure(flight,code){
     if(flight?.user || !['app_query_failed','app_sync_failed'].includes(code))return;
     if(flight.reason===PREPARE_RECOVERY)return; // Retain the original budget and TTL.
-    if(!paused && settings.activityKeepAwake && agent.status().activeSessions>0)
+    if(!paused && deskDisplay())
       prepareRecovery={owner:transport,remaining:2,expiresAt:now()+timings.ttl,probedAt:null};
   }
   function responseRecoveryEligible(){
-    return desired && transport && !paused && settings.activityKeepAwake && agent.status().activeSessions>0 &&
+    return desired && transport && !paused && deskDisplay() &&
       state.installed===true && capabilities?.activityHold===true && state.ack?.pageLifecycle?.visible===1 &&
       LINK_READY.includes(state.connection) && state.connection!=='connected';
   }
@@ -395,13 +435,13 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
     if(typeof value!=='boolean')return;
     const previous=chargingKnown;chargingKnown=value;
     if(!value){clearChargingRecovery();return;}
-    if(previous!==false||paused||!settings.activityKeepAwake||agent.status().activeSessions===0||
+    if(previous!==false||paused||!deskDisplay()||
       !transport||!LINK_READY.includes(state.connection)||!buddyDisplayed)return;
     const owner=transport;
     clearChargingRecovery();
     chargingTimer=schedule(()=>{
       chargingTimer=null;
-      if(transport!==owner||!desired||paused||chargingKnown!==true||!settings.activityKeepAwake||agent.status().activeSessions===0)return;
+      if(transport!==owner||!desired||paused||chargingKnown!==true||!deskDisplay())return;
       wakePolicy.requestConnection('charging_recovery');launchPendingWake();
     },timings.charging);
   }
@@ -418,7 +458,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
     return OPERATION_ACTIVE.includes(operation?.status);
   }
   function deliveryRetry() {
-    return !paused && settings.activityKeepAwake && agent.status().activeSessions > 0 ? timings.sample : timings.probe;
+    return !paused && deskDisplay() ? timings.sample : timings.probe;
   }
   function configureKind(value) {
     if (value.buddyTheme !== undefined) return "theme";
@@ -457,6 +497,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
     publish();
   }
   function launchPendingWake() {
+    if(asleep){wakePolicy.clear();return;}
     if (!transport || !desired || (paused && !operationActive()) || wakeFlight || pingDeadline || !LINK_READY.includes(state.connection)) return;
     const wake = wakePolicy.take(true);
     if(wake?.reason===PREPARE_RECOVERY){
@@ -465,7 +506,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
       prepareRecovery.probedAt=null;
     }
     if(wake?.reason===RESPONSE_RECOVERY && !responseRecoveryEligible())return;
-    if (["activity_reconnect","charging_recovery"].includes(wake?.reason) && (paused || !settings.activityKeepAwake || agent.status().activeSessions === 0)) return;
+    if (["activity_reconnect","charging_recovery"].includes(wake?.reason) && (paused || !deskDisplay())) return;
     if(wake?.reason==='charging_recovery'&&chargingKnown!==true)return;
     if (wake) launchWake(wake, !!wake.session && displayedBuddyIsFresh());
   }
@@ -484,7 +525,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
   function wakeHold() {
     const max = capabilities?.maxWakeHoldMs;
     const limit = Number.isInteger(max) && max >= 1000 ? Math.min(max, MAX_WAKE_HOLD_MS) : LEGACY_WAKE_HOLD_MS;
-    return Math.min(settings.wakeHoldMs ?? 20000, limit);
+    return Math.min(deskOn?15000:(settings.wakeHoldMs ?? 20000), limit);
   }
   function supportsTheme(theme) {
     return theme !== "deepseek" || (Array.isArray(capabilities?.themes) && capabilities.themes.includes(theme));
@@ -639,8 +680,8 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
         authenticated = true;
         diagnose('waiting_buddy');
         cancel(watchdog);
-        const restoreActivity = settings.activityKeepAwake && agent.status().activeSessions > 0;
-        const checkFromLaunch = !paused && (launchOnConnect || restoreActivity);
+        const restoreActivity = desired && !paused && holdWanted();
+        const checkFromLaunch = !asleep && !paused && (launchOnConnect || restoreActivity);
         if(checkFromLaunch){
           if(!launchOnConnect && restoreActivity && bridgeReconnect){
             // New Buddy can retain an active display during this reconnect.
@@ -648,8 +689,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
             const owner=transport;
             reconnectWakeTimer=schedule(()=>{
               reconnectWakeTimer=null;
-              if(owner!==transport || !desired || paused || !settings.activityKeepAwake ||
-                agent.status().activeSessions===0 || !LINK_READY.includes(state.connection) || activeDisplay(state.ack))return;
+              if(owner!==transport || !desired || paused || !deskDisplay() || !LINK_READY.includes(state.connection) || activeDisplay(state.ack))return;
               wakePolicy.requestConnection('activity_reconnect');launchPendingWake();
             },timings.ack);
           }else wakePolicy.requestConnection(launchOnConnect ? "connection" : "activity_reconnect");
@@ -724,7 +764,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
         if(event.ack.keepScreen==='on' && event.ack.pageLifecycle?.visible===1)responseRecoveryAttempted=false;
         diagnose('connected');probeFailures=0;unresponsive=false;clearProbe();
         diagnostics.recoveryLayer='none';
-        const ack = event.ack;if(ack.pageLifecycle?.visible===1)buddyDisplayed=true;
+        const ack = event.ack;mirrorAck(ack,pending);if(ack.pageLifecycle?.visible===1)buddyDisplayed=true;
         const channel=channelEvidence(ack);
         if(channel){
           diagnostics.channelLifecycle=channel;
@@ -983,7 +1023,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
         if (operationActive()) wakePolicy.clearEvents();
         else {wakePolicy.clear(); clearWake(); clearPending();}
         if (checkAfterPause) {clearBuddyCheck(); requestBuddy();}
-        if (resuming && settings.activityKeepAwake && agent.status().activeSessions > 0) wakeForPreference();
+        if (resuming && deskDisplay()) wakeForPreference();
         publish();
         break;
       case "reset_activity":
@@ -1071,6 +1111,23 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
     }
   }
   async function tick() {
+    const dark=macDark();
+    checkSelection();
+    if(!closing && dark!==asleep){
+      asleep=dark;
+      wakePolicy.clear();
+      if(dark){
+        cancelResponseRecovery();clearChargingRecovery();
+        if(wakeFlight&&!operationActive())clearWake();
+      }else if(holdWanted()&&!paused)wakeForPreference();
+      retryAt=0;
+    }
+    const nextDesk=deskEnabled();
+    if(!closing && nextDesk!==deskOn){
+      deskOn=nextDesk;
+      if(deskOn&&!asleep) wakeForPreference();
+      else if(!holdWanted()) cancelResponseRecovery();
+    }
     // A slow filesystem must not block task/watchdog delivery. Keep one sampler
     // in flight and retire stale metrics while it finishes in the background.
     if (!sampleFlight) {
@@ -1110,7 +1167,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
         type: "snapshot",
         session,
         seq: ++seq,
-        text: "Mac monitor",
+        text: asleep ? "MAC_SLEEP" : paused ? "QOFF" : quota(),
         value: metrics?.cpu ?? 0,
         cpu: metrics?.cpu ?? -1,
         memory: metrics?.memory,
@@ -1123,7 +1180,7 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
       };
       if (wakeFlight) { pending.wakeId = wakeFlight.id; pending.wakeHoldMs = wakeHold(); }
       if (capabilities?.activityHold === true) {
-        pending.activityHoldMs = !paused && settings.activityKeepAwake && activity.activeSessions > 0 ? activityHold() : 0;
+        pending.activityHoldMs = deskDisplay() ? activityHold() : 0;
         pending.idleHoldMs = settings.wakeHoldMs ?? 20000;
         if(capabilities?.activityRing!==true)pending.sessionCounts = {...activity.sessionCounts};
       }
@@ -1135,10 +1192,11 @@ export function createRuntime({createTransport, sample, makeId, packagePath, ban
       if(capabilities?.completionVibration===true){
         pending.completionVibration=settings.completionVibration;
         if(Array.isArray(capabilities.completionVibrationModes)&&capabilities.completionVibrationModes.includes(settings.completionVibrationMode))pending.completionVibrationMode=settings.completionVibrationMode;
-        const notice=!paused&&settings.completionVibration?completions.plan(true):null;
+        const notice=!asleep&&!paused&&settings.completionVibration?completions.plan(true):null;
         if(notice)pending.completion=notice;
       }
       if (operationActive() && operation.kind === "page") pending.page = operation.target.page;
+      if(requested&&!asleep&&!operationActive()) pending.page=requested.page;
       const payload = {...pending};
       if (wakeFlight) pending.wakeId = wakeFlight.id;
       write({ op: "snapshot", id: seq, payload });

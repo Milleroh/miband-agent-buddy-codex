@@ -1,3 +1,4 @@
+var statusFace=require('../common/status-face');
 var protocol = require('../common/generated/protocol');
 var display = require('../common/generated/display');
 var ui = require('../common/generated/native-ui');
@@ -59,6 +60,7 @@ function patchBorderWindows(target,source) {
   if(target.length>source.length)target.splice(source.length,target.length-source.length);
 }
 function createPageController(deps) {
+  var macSleeping=false;
   var animatePet=deps.animatePet!==false;
   var brightness=deps.brightness, interconnect=deps.interconnect, application=deps.application, storage=deps.storage;
   var clock=deps.now || Date.now, schedule=deps.schedule || setTimeout, cancel=deps.cancel || clearTimeout;
@@ -166,7 +168,7 @@ function createPageController(deps) {
         notifier=completionModule.createCompletionNotice(storage,deps.vibrator,clock,schedule,cancel);notifier.load();
       }
       if(typeof brightness.getValue==='function'&&typeof brightness.setValue==='function'&&typeof brightness.getMode==='function'&&typeof brightness.setMode==='function')screenBrightness=require('../common/brightness').createBrightness(brightness,function(value){settingsController.rememberBrightness(value);},schedule,cancel);
-      settingsController=settingsModule.createSettings(storage,function(value){buddyTheme=value.buddyTheme;powerSaving=value.powerSaving===true;buddyFps=value.buddyFps;if(screenBrightness)screenBrightness.configure(value.bandBrightness,value.powerSaving,value.bandAutoBrightness);var changed=keepWanted!==value.keepScreen;keepWanted=value.keepScreen;if(visible&&changed){if(keepWanted)keepController.show();else keepController.hide();}if(notifier){notifier.setMode(value.completionVibrationMode);notifier.enable(value.completionVibration);if(lastMessage)notifier.apply(lastMessage,settingsController.snapshot(lastMessage).settingsApplied);}self.tick();},schedule,cancel);
+      settingsController=settingsModule.createSettings(storage,function(value){buddyTheme=value.buddyTheme;powerSaving=value.powerSaving===true;buddyFps=value.buddyFps;if(screenBrightness)screenBrightness.configure(value.bandBrightness,value.powerSaving,value.bandAutoBrightness);var changed=keepWanted!==value.keepScreen;keepWanted=value.keepScreen;if(visible&&changed){if(keepWanted&&!macSleeping)keepController.show();else keepController.hide();}if(notifier){notifier.setMode(value.completionVibrationMode);notifier.enable(value.completionVibration);if(lastMessage)notifier.apply(lastMessage,settingsController.snapshot(lastMessage).settingsApplied);}self.tick();},schedule,cancel);
       settingsController.load();
       lastMessage=null; receivedAt=0; activeMode='idle'; modeAt=clock(); exiting=false; metricsStamp='';
       this.pageIndex=0;lastTapAt=-1000;
@@ -179,11 +181,13 @@ function createPageController(deps) {
           var msg;
           try { msg=protocol.acceptMessage(event.data,lastMessage); } catch(error) { internal.errorText='Invalid message'; return; }
           if(!msg)return;
+          macSleeping=msg.text==='MAC_SLEEP';
+          if(macSleeping && keepController.snapshot().state!=='off')keepController.hide();
           settingsController.apply(msg);
           var pageChanged=msg.page!=null&&msg.page!==self.pageIndex;
           if(pageChanged){self.pageIndex=msg.page;snapMetrics=true;metricsStamp='';}
-          if(visible&&msg.wakeId)keepController.hold(msg.wakeId,msg.wakeHoldMs);
-          if(visible&&msg.activityHoldMs!=null)keepController.activity(msg.activityHoldMs,msg.idleHoldMs);
+          if(!macSleeping&&visible&&msg.wakeId)keepController.hold(msg.wakeId,msg.wakeHoldMs);
+          if(!macSleeping&&visible&&msg.activityHoldMs!=null)keepController.activity(msg.activityHoldMs,msg.idleHoldMs);
           lastMessage=msg; receivedAt=clock(); internal.received+=1;
           if((msg.mode||'idle')!==activeMode){activeMode=msg.mode||'idle';modeAt=receivedAt;}
           // The existing pet animation tick paints the latest host plan. ACKs,
@@ -206,12 +210,20 @@ function createPageController(deps) {
       if(!alive||exiting)return;
       if(lifecycle)lifecycle.show(pageId);
       if(boundsProbe)boundsProbe.show(true);
-      visible=true;if(screenBrightness)screenBrightness.show(true);lastResourceKey=null;snapMetrics=true;metricsStamp='';if(keepController&&keepWanted)keepController.show();this.tick();
+      visible=true;if(screenBrightness)screenBrightness.show(true);lastResourceKey=null;snapMetrics=true;metricsStamp='';if(!macSleeping&&keepController&&keepWanted)keepController.show();this.tick();
       if(notifier)notifier.show(true);
     },
     onRefresh(){if(!alive||exiting)return;if(lifecycle)lifecycle.refresh(pageId);this.tick();},
     onHide(){if(lifecycle)lifecycle.hide(pageId);this.releaseKeep();},
-    onBackPress(){this.releaseKeep();return false;},
+    onBackPress(){if(!exiting)this.navigate({direction:'right'});return true;},
+    navigate(e){
+      var d=e&&e.direction,now=clock();
+      if(!visible||exiting||(now>=lastTapAt&&now-lastTapAt<350))return;
+      if(['left','right','up','down'].indexOf(d)<0)return;
+      lastTapAt=now;
+      var step=(d==='right'||d==='up')?2:1;
+      this.act(['pet','monitor','quota'][(this.pageIndex+step)%3]);
+    },
     onDestroy(){if(!alive)return;alive=false;lastGlyph=null;lastBorderBase=null;baseStyles={};baseSources={};baseTargets={};movingTargets={};boundsKey='';if(lifecycle)lifecycle.destroy(pageId);this.releaseKeep();shutdownControllers();if(channel)channel.onmessage=null;channel=null;},
     exitApp(){
       if(exiting)return;
@@ -222,13 +234,13 @@ function createPageController(deps) {
       var now=clock();
       if(!visible||exiting||(now>=lastTapAt&&now-lastTapAt<250))return;
       lastTapAt=now;
-      this.act(this.pageIndex===0?'monitor':'pet');
+      this.act(['monitor','quota','pet'][this.pageIndex]);
     },
     act(action){
       if(!action||exiting)return;
       internal.gestureCount+=1;
       if(action==='exit'){this.exitApp();return;}
-      var nextPage=action==='monitor'?1:0;
+      var nextPage=action==='monitor'?1:action==='quota'?2:0;
       if(nextPage!==this.pageIndex){snapMetrics=true;metricsStamp='';}
       this.pageIndex=nextPage;this.tick();
     },
@@ -245,6 +257,21 @@ function createPageController(deps) {
       if(timer)cancel(timer);timer=null;
       if(!visible||exiting)return;
       var now=clock(),stale=!receivedAt||now-receivedAt>=10000||now<receivedAt;
+      if(this.pageIndex===2){
+        var raw=lastMessage&&lastMessage.text||'',parts=raw.split('|');
+        for(var qi=0;qi<2;qi++){
+          var token=parts[qi+1]||'',valid=!stale&&parts[0]==='Q2'&&/^[0-9]{1,3}:[0-9]{1,5}$/.test(token);
+          var pair=token.split(':'),v=valid?Math.min(100,Number(pair[0])):0,dt=pair[1]||'';
+          var color=v<10?'#FF5364':v<20?'#FFAC49':qi?'#AE96FF':'#4AE6CB';
+          var bar='width:'+Math.round(v*2.5)+'px;background-color:'+color+';';
+          var mins=Number(dt),days=Math.floor(mins/1440),hours=Math.floor(mins/60)%24,rest=mins%60;
+          var time=valid?((days?days+'d  ':'')+(days||hours?hours+'h  ':'')+rest+'m'):(stale?'Offline':raw==='QOFF'?'Off':'--');
+          var pct=valid?v+'%':'--';
+          if(qi){this.weekBar=bar;this.weekTime=time;this.weekPct=pct;}
+          else{this.shortBar=bar;this.shortTime=time;this.shortPct=pct;}
+        }
+        var owner=this;timer=schedule(function(){timer=null;if(alive&&visible&&!exiting)owner.tick();},11000);return;
+      }
       var cadence=ui.bandFrameDelay(powerSaving,buddyFps),delay=cadence, name;
       var paint=true,values={};
       if(this.pageIndex===0&&!animatePet){
@@ -289,7 +316,7 @@ function createPageController(deps) {
         }
         var input={native:true,page:this.pageIndex,message:lastMessage,values:values,colors:mode===activeMode?ringColors:null,
           stale:stale,mode:mode,theme:buddyTheme,seconds:!animatePet&&this.pageIndex===0?0:Math.max(0,(now-modeAt)/1000),still:!animatePet&&this.pageIndex===0,powerSaving:powerSaving};
-        var frame=drawing.portrait?drawing.portrait(input):geometry.portrait(drawing(input));
+        var frame=this.pageIndex===0&&buddyTheme==='chatgpt'?statusFace(!lastMessage?'offline':mode,input.seconds):drawing.portrait?drawing.portrait(input):geometry.portrait(drawing(input));
         bindFrame(this,frame,this.pageIndex===0);
         if(lastGlyph!==frame.glyphs){
           lastGlyph=frame.glyphs;

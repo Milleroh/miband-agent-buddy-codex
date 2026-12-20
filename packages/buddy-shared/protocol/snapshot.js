@@ -51,7 +51,7 @@ function decodeMessage(raw) {
       (msg.buddyFps !== undefined && (typeof msg.buddyFps!=='number'||!isFinite(msg.buddyFps)||msg.buddyFps%1!==0||msg.buddyFps<10||msg.buddyFps>30)) ||
       (msg.powerSaving !== undefined && typeof msg.powerSaving !== 'boolean') ||
       (msg.command != null && msg.command !== 'exit') ||
-      (msg.page != null && msg.page !== 0 && msg.page !== 1) ||
+      (msg.page != null && msg.page !== 0 && msg.page !== 1 && msg.page !== 2) ||
       (msg.mode !== undefined && msg.mode !== null && ['idle','thinking','working','attention','complete','sleep','offline','error'].indexOf(msg.mode) < 0)) {
     throw new Error('Invalid snapshot');
   }
