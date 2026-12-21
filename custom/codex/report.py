@@ -79,6 +79,8 @@ def main():
     q('insert into turns values(?,?,?,?,?,null,0)',(s,t,r,n,state))
     q('insert into pending values(?,?,?,?)',(s,r,n,state))
   elif old and old[2] in ('thinking','working','needs_user') and ev!='UserPromptSubmit':
+   if q("select 1 from sqlite_master where name='missing'").fetchone():
+    q('delete from missing where sid=? and run=?',(s,old[0]))
    terminal=ev in ('Stop','Interrupt')
    if not terminal and r!=old[0]:return
    # Only a new parent inference or a terminal transition clears an approval wait.

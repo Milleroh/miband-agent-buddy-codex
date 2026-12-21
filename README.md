@@ -4,6 +4,8 @@
 
 > **实验版**　实机使用中出现过整机重启，原因尚未确认。10 FPS 仅经过短时观察。请先保存手环数据，遇到异常请退出 Buddy。下方调试包是 Vela 快应用，不包含系统固件。
 
+[下载 0.1.1 实验版](https://github.com/Milleroh/miband-agent-buddy-codex/releases/tag/codex-v0.1.1) · [更新 Codex 脚本与残留状态清理说明](custom/codex/README.md)
+
 ## 三个横屏页面
 
 | 页面 | 内容 |
