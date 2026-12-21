@@ -4,7 +4,7 @@
 
 > **实验版**　实机使用中出现过整机重启，原因尚未确认。10 FPS 仅经过短时观察。请先保存手环数据，遇到异常请退出 Buddy。下方调试包是 Vela 快应用，不包含系统固件。
 
-[下载 0.1.3 实验版](https://github.com/Milleroh/miband-agent-buddy-codex/releases/tag/codex-v0.1.3) · [更新 Codex 脚本与残留状态清理说明](custom/codex/README.md)
+[下载 0.1.4 实验版](https://github.com/Milleroh/miband-agent-buddy-codex/releases/tag/codex-v0.1.4) · [更新 Codex 脚本与残留状态清理说明](custom/codex/README.md)
 
 ## 三个横屏页面
 
@@ -15,6 +15,10 @@
 | 额度 | 上方为 5 小时额度，下方为周额度，显示剩余百分比和重置倒计时 |
 
 左右滑动循环切页，长按退出。Mac 端可切页，预览根据手环回执绘制。支持连接时保持亮屏及跟随 Mac 熄屏、休眠。额度读取依赖本机 Codex CLI 和登录状态。
+
+开启「关闭窗口后继续同步」后，关闭主窗口会隐藏 Dock 图标。点击菜单栏中的 Buddy 图标可直接选择角色、资源或额度，也可重新打开主窗口。
+
+按 **Control + Option + Command + B** 循环切页。快捷键默认开启，可在「设置 → 全局切页快捷键」中关闭，重启后保留选择。关闭快捷键后仍可用菜单栏切页。
 
 ## V7 小熊支架
 
@@ -33,7 +37,7 @@
 从仓库根目录运行以下命令编译扩展并执行针对性测试。
 
 ```sh
-clang -dynamiclib -fobjc-arc -framework CoreGraphics -framework Cocoa -framework WebKit -install_name @executable_path/../Frameworks/DeskControl.dylib custom/macos/control.m -o DeskControl.dylib
+clang -dynamiclib -fobjc-arc -framework Carbon -framework CoreGraphics -framework Cocoa -framework WebKit -install_name @executable_path/../Frameworks/DeskControl.dylib custom/macos/control.m -o DeskControl.dylib
 python3 scripts/prepare_shared.py
 node --test tests/band/{desk,keep-screen,channel-lifecycle}.test.mjs
 ```

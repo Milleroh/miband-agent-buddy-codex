@@ -36,9 +36,10 @@ new MutationObserver(render).observe(document.documentElement,{childList:true,su
 (()=>{
 if(location.protocol!=='tauri:'||location.hostname!=='localhost'||window.quotaInstalled)return;
 window.quotaInstalled=true;
-let enabled=QUOTA_START, busy=false;
+function toggle(id,title,description,handler,enabled){
+let busy=false;
 function render(){
- const id='buddy-quota-toggle';
+
  if(document.getElementById(id))return;
  const controls=[...document.querySelectorAll('input[type=checkbox],[role=switch],[role=checkbox],button[aria-checked]')];
  const label=/任务期间保持亮屏|任務期間保持亮屏|keep.*awake.*task|keep.*screen.*task/i;
@@ -52,20 +53,23 @@ function render(){
  copy.id=id;
  const c=copy.querySelector('input[type=checkbox],[role=switch],[role=checkbox],button[aria-checked]');
  if(!c)return;
- const title='显示 Codex 额度';
+
  let n=0,w=document.createTreeWalker(copy,NodeFilter.SHOW_TEXT);
- while(w.nextNode()){let el=w.currentNode;if(el.nodeValue.trim())el.nodeValue=[title,'手环第三页显示 5 小时和每周剩余额度和重置倒计时，额度每 5 分钟刷新。'][n++]||'';}
+ while(w.nextNode()){let el=w.currentNode;if(el.nodeValue.trim())el.nodeValue=[title,description][n++]||'';}
  c.id=id+'-control';c.removeAttribute('name');c.removeAttribute('disabled');c.setAttribute('aria-label',title);
  for(let l of [copy,...copy.querySelectorAll('label')])if(l.tagName==='LABEL')l.htmlFor=c.id;
  function sync(){c.checked=enabled;c.setAttribute('aria-checked',String(enabled));if(c.hasAttribute('data-state'))c.dataset.state=enabled?'checked':'unchecked';}
  sync();
  copy.addEventListener('click',async e=>{
  e.stopPropagation();e.preventDefault();if(busy)return;busy=true;
- try{enabled=await window.webkit.messageHandlers.quotaDisplay.postMessage(!enabled);}catch{}finally{busy=false;sync()}
+ try{c.setAttribute("aria-label",title);enabled=await window.webkit.messageHandlers[handler].postMessage(!enabled);}catch{if(handler==="globalHotkey")c.setAttribute("aria-label",title+"（切换失败）");}finally{busy=false;sync()}
  },true);
  row.before(copy);
 }
 new MutationObserver(render).observe(document.documentElement,{childList:true,subtree:true});render()
+}
+toggle('buddy-quota-toggle','显示 Codex 额度','手环第三页显示 5 小时和每周剩余额度和重置倒计时，额度每 5 分钟刷新。','quotaDisplay',QUOTA_START);
+toggle('buddy-global-hotkey','全局切页快捷键','按 ⌃⌥⌘B 循环切换角色、资源和额度。窗口关闭后仍可使用。','globalHotkey',HOTKEY_START);
 })();
 
 ;(()=>{
