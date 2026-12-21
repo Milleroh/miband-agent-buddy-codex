@@ -82,6 +82,12 @@ __attribute__((constructor)) static void installDeskControl(void){
  if([NSProcessInfo.processInfo.arguments containsObject:@"--buddy-cli"])return;
  dispatch_async(dispatch_get_main_queue(),^{
  observeDisplay();
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+   NSImage *icon=[[NSImage alloc] initWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"Buddy" ofType:@"icns"]];
+   if(icon){
+     NSApp.applicationIconImage=icon;
+   }
+ });
  BuddyDeskControl *ctrl=[BuddyDeskControl new];
  [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer*t){for(NSWindow *win in NSApp.windows)if(win.visible)[ctrl visit:win.contentView];}];
  });
