@@ -111,7 +111,7 @@ def main():
     resources = contents / 'Resources'
     runtime = resources / 'runtime'
     (runtime / 'bin').mkdir(parents=True)
-    Image.open(DESKTOP / 'src-tauri/icons/icon.png').save(resources / 'Buddy.icns', format='ICNS')
+    subprocess.run(['bash', PROJECT / 'scripts/dock-icon.sh', resources / 'Buddy.icns'], check=True)
     shutil.copy2(executable, contents / 'MacOS/miband-agent-buddy')
     shutil.copy2(node, runtime / 'bin/node')
     stage_runtime_sources(PROJECT, runtime)
